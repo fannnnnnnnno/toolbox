@@ -1,6 +1,5 @@
 [phases.setup]
-nixPkgs = ["python3", "ffmpeg"]
-cmds = ["pip3 install yt-dlp --break-system-packages || pip install yt-dlp"]
+nixPkgs = ["yt-dlp", "ffmpeg", "python3"]
 
 [phases.build]
 cmds = ["npm run build"]
