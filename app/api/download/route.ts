@@ -1,94 +1,84 @@
 import { NextRequest, NextResponse } from "next/server";
+import { exec } from "child_process";
+import { promisify } from "util";
+import { tmpdir } from "os";
+import { join } from "path";
+import { readFile, unlink, mkdir } from "fs/promises";
 
-// Install yt-dlp on Railway via nixpacks
-// Add to railway.json or use exec approach
-
-async function tryYtDlp(url: string, quality: string): Promise<string | null> {
-  const { execFile } = await import("child_process");
-  const { promisify } = await import("util");
-  const execFileAsync = promisify(execFile);
-
-  const isAudio = quality === "audio";
-  const fmt = isAudio
-    ? "bestaudio[ext=m4a]/bestaudio"
-    : quality === "video-720"
-    ? "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]"
-    : "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]";
-
-  try {
-    const { stdout } = await execFileAsync("yt-dlp", [
-      "--get-url",
-      "-f", fmt,
-      "--no-playlist",
-      url,
-    ], { timeout: 30000 });
-    return stdout.trim().split("\n")[0] || null;
-  } catch {
-    return null;
-  }
-}
-
-async function tryCobalt(url: string, quality: string): Promise<string | null> {
-  const isAudio = quality === "audio";
-  const endpoints = [
-    "https://cobalt.tools/api/json",
-    "https://co.wuk.sh/api/json",
-  ];
-  for (const ep of endpoints) {
-    try {
-      const res = await fetch(ep, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({
-          url,
-          vQuality: quality === "video-720" ? "720" : "480",
-          aFormat: "mp3",
-          isAudioOnly: isAudio,
-        }),
-      });
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data.url) return data.url;
-    } catch { continue; }
-  }
-  return null;
-}
-
-function getFallbackUrl(url: string, quality: string): string {
-  const enc = encodeURIComponent(url);
-  const isAudio = quality === "audio";
-
-  if (url.includes("youtu"))
-    return isAudio ? `https://ytmp3.cc/en13/youtube-mp3/?url=${enc}` : `https://yt1s.com/youtube-downloader?q=${enc}`;
-  if (url.includes("tiktok"))     return `https://ssstik.io/en?url=${enc}`;
-  if (url.includes("instagram"))  return `https://snapinsta.app/?url=${enc}`;
-  if (url.includes("twitter") || url.includes("x.com"))
-    return `https://twittervideodownloader.com/?url=${enc}`;
-  if (url.includes("reddit"))     return `https://rapidsave.com/info?url=${enc}`;
-  if (url.includes("facebook") || url.includes("fb.watch"))
-    return `https://fdown.net/?q=${enc}`;
-  if (url.includes("vimeo"))      return `https://vimeodownloader.net/?url=${enc}`;
-
-  return `https://cobalt.tools/#${enc}`;
-}
+const execAsync = promisify(exec);
 
 export async function POST(req: NextRequest) {
   const { url, quality = "video-720" } = await req.json();
   if (!url?.trim()) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
 
-  // 1. Try yt-dlp (if installed)
-  const ytdlpUrl = await tryYtDlp(url, quality);
-  if (ytdlpUrl) {
-    return NextResponse.json({ downloadUrl: ytdlpUrl, method: "ytdlp" });
-  }
+  const isAudio = quality === "audio";
+  const fmt = isAudio
+    ? "bestaudio[ext=m4a]/bestaudio/best"
+    : quality === "video-720"
+    ? "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]"
+    : "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]";
 
-  // 2. Try Cobalt API
-  const cobaltUrl = await tryCobalt(url, quality);
-  if (cobaltUrl) {
-    return NextResponse.json({ downloadUrl: cobaltUrl, method: "cobalt" });
-  }
+  const ext = isAudio ? "mp3" : "mp4";
+  const tmpDir = join(tmpdir(), "toolbox-dl");
+  await mkdir(tmpDir, { recursive: true });
+  const outTemplate = join(tmpDir, `%(title).50s.%(ext)s`);
 
-  // 3. Fallback to external service
-  const fallback = getFallbackUrl(url, quality);
-  return NextResponse.json({ downloadUrl: fallback, method: "fallback", isExternal: true });
+  try {
+    // Check yt-dlp availability
+    try {
+      await execAsync("yt-dlp --version", { timeout: 5000 });
+    } catch {
+      return NextResponse.json({
+        error: "yt-dlp belum tersedia di server. Tunggu Railway selesai redeploy dengan nixpacks.toml baru."
+      }, { status: 503 });
+    }
+
+    const cmd = isAudio
+      ? `yt-dlp -f "${fmt}" -x --audio-format mp3 --audio-quality 0 --no-playlist -o "${outTemplate}" "${url}"`
+      : `yt-dlp -f "${fmt}" --merge-output-format mp4 --no-playlist -o "${outTemplate}" "${url}"`;
+
+    const { stdout } = await execAsync(cmd, { timeout: 120000 });
+
+    // Find output file
+    const match = stdout.match(/\[(?:download|ExtractAudio)\] Destination: (.+)/);
+    const mergeMatch = stdout.match(/\[Merger\] Merging formats into "(.+)"/);
+    const destMatch = stdout.match(/\[ExtractAudio\] Destination: (.+)/);
+    const filePath = mergeMatch?.[1] || destMatch?.[1] || match?.[1];
+
+    if (!filePath) {
+      // Try to find file in tmpDir
+      const { stdout: lsOut } = await execAsync(`ls "${tmpDir}"`);
+      const files = lsOut.trim().split("\n").filter(f => f.endsWith(`.${ext}`));
+      if (!files.length) throw new Error("File hasil download tidak ditemukan");
+
+      const fullPath = join(tmpDir, files[files.length - 1]);
+      const fileBuffer = await readFile(fullPath);
+      await unlink(fullPath).catch(() => {});
+
+      return new NextResponse(fileBuffer, {
+        headers: {
+          "Content-Type": isAudio ? "audio/mpeg" : "video/mp4",
+          "Content-Disposition": `attachment; filename="${files[files.length - 1]}"`,
+          "Content-Length": String(fileBuffer.length),
+        },
+      });
+    }
+
+    const fileBuffer = await readFile(filePath.trim());
+    const fileName = filePath.trim().split("/").pop() || `download.${ext}`;
+    await unlink(filePath.trim()).catch(() => {});
+
+    return new NextResponse(fileBuffer, {
+      headers: {
+        "Content-Type": isAudio ? "audio/mpeg" : "video/mp4",
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"`,
+        "Content-Length": String(fileBuffer.length),
+      },
+    });
+
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Download gagal";
+    console.error("Download error:", msg);
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 }
