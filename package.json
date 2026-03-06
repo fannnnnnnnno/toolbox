@@ -6,12 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "dev:https": "node server.js",
+    "start:https": "NODE_ENV=production node server.js",
+    "postinstall": "pip3 install yt-dlp --break-system-packages 2>/dev/null || pip install yt-dlp 2>/dev/null || python3 -m pip install yt-dlp 2>/dev/null || true"
   },
   "dependencies": {
-    "next": "^16.1.6",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "next": "14.2.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^20",
