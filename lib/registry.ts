@@ -10,28 +10,33 @@ export interface AppMeta {
 }
 
 const apps: Record<string, ComponentType> = {
-  vlsm:          dynamic(() => import("@/app/apps/vlsm")),
-  "subnet-info": dynamic(() => import("@/app/apps/subnet-info")),
-  calculator:    dynamic(() => import("@/app/apps/calculator")),
-  downloader:    dynamic(() => import("@/app/apps/downloader")),
+  weather:       dynamic(() => import("@/app/apps/weather")),
   clock:         dynamic(() => import("@/app/apps/clock")),
   translator:    dynamic(() => import("@/app/apps/translator")),
-  weather:       dynamic(() => import("@/app/apps/weather")),
+  calculator:    dynamic(() => import("@/app/apps/calculator")),
+  downloader:    dynamic(() => import("@/app/apps/downloader")),
+  vlsm:          dynamic(() => import("@/app/apps/vlsm")),
+  "subnet-info": dynamic(() => import("@/app/apps/subnet-info")),
+  ping:          dynamic(() => import("@/app/apps/ping")),
+  portscan:      dynamic(() => import("@/app/apps/portscan")),
+  dns:           dynamic(() => import("@/app/apps/dns")),
+  qrcode:        dynamic(() => import("@/app/apps/qrcode")),
   // 👇 DAFTARKAN APP BARU DI SINI
 };
 
 export const APP_REGISTRY: AppMeta[] = [
+  // ── Utilitas ──
   {
     id: "weather",
     title: "Cuaca",
-    description: "Cuaca real-time & prakiraan 7 hari berdasarkan lokasi",
+    description: "Cuaca real-time & prakiraan 7 hari",
     icon: "🌤",
     category: "utility",
   },
   {
     id: "clock",
     title: "Jam & Tanggal",
-    description: "Waktu real-time sinkron WIB (UTC+7)",
+    description: "Waktu WIB, Masehi & Hijriah",
     icon: "◷",
     category: "utility",
   },
@@ -41,6 +46,49 @@ export const APP_REGISTRY: AppMeta[] = [
     description: "Terjemahkan teks ke 18 bahasa",
     icon: "⇌",
     category: "utility",
+  },
+  {
+    id: "calculator",
+    title: "Calculator",
+    description: "Kalkulator aritmatika standar",
+    icon: "⊞",
+    category: "utility",
+  },
+  {
+    id: "downloader",
+    title: "Media Downloader",
+    description: "Download video/audio YouTube, TikTok, dll",
+    icon: "↓",
+    category: "utility",
+  },
+  {
+    id: "qrcode",
+    title: "QR Code Generator",
+    description: "Buat QR dari teks, URL, WiFi, WhatsApp",
+    icon: "▣",
+    category: "utility",
+  },
+  // ── Jaringan ──
+  {
+    id: "ping",
+    title: "Ping Tool",
+    description: "Test koneksi & latensi ke host/IP",
+    icon: "◎",
+    category: "network",
+  },
+  {
+    id: "portscan",
+    title: "Port Scanner",
+    description: "Scan port terbuka pada host/IP",
+    icon: "⊡",
+    category: "network",
+  },
+  {
+    id: "dns",
+    title: "DNS Lookup",
+    description: "Cek record A, MX, NS, TXT, CNAME",
+    icon: "⊕",
+    category: "network",
   },
   {
     id: "vlsm",
@@ -56,21 +104,7 @@ export const APP_REGISTRY: AppMeta[] = [
     icon: "⊟",
     category: "network",
   },
-  {
-    id: "calculator",
-    title: "Calculator",
-    description: "Kalkulator aritmatika standar",
-    icon: "⊞",
-    category: "utility",
-  },
-  {
-    id: "downloader",
-    title: "Media Downloader",
-    description: "Download video/audio dari YouTube, TikTok, dan 1000+ platform",
-    icon: "↓",
-    category: "utility",
-  },
-  // 👇 TAMBAH METADATA APP BARU DI SINI
+  // 👇 TAMBAH APP BARU DI SINI
 ];
 
 export function getAppComponent(id: string): ComponentType | null {
