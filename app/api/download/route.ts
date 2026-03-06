@@ -1,76 +1,94 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
-import path from "path";
-import fs from "fs";
-import os from "os";
 
-const execAsync = promisify(exec);
+// Install yt-dlp on Railway via nixpacks
+// Add to railway.json or use exec approach
+
+async function tryYtDlp(url: string, quality: string): Promise<string | null> {
+  const { execFile } = await import("child_process");
+  const { promisify } = await import("util");
+  const execFileAsync = promisify(execFile);
+
+  const isAudio = quality === "audio";
+  const fmt = isAudio
+    ? "bestaudio[ext=m4a]/bestaudio"
+    : quality === "video-720"
+    ? "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]"
+    : "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]";
+
+  try {
+    const { stdout } = await execFileAsync("yt-dlp", [
+      "--get-url",
+      "-f", fmt,
+      "--no-playlist",
+      url,
+    ], { timeout: 30000 });
+    return stdout.trim().split("\n")[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function tryCobalt(url: string, quality: string): Promise<string | null> {
+  const isAudio = quality === "audio";
+  const endpoints = [
+    "https://cobalt.tools/api/json",
+    "https://co.wuk.sh/api/json",
+  ];
+  for (const ep of endpoints) {
+    try {
+      const res = await fetch(ep, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          url,
+          vQuality: quality === "video-720" ? "720" : "480",
+          aFormat: "mp3",
+          isAudioOnly: isAudio,
+        }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data.url) return data.url;
+    } catch { continue; }
+  }
+  return null;
+}
+
+function getFallbackUrl(url: string, quality: string): string {
+  const enc = encodeURIComponent(url);
+  const isAudio = quality === "audio";
+
+  if (url.includes("youtu"))
+    return isAudio ? `https://ytmp3.cc/en13/youtube-mp3/?url=${enc}` : `https://yt1s.com/youtube-downloader?q=${enc}`;
+  if (url.includes("tiktok"))     return `https://ssstik.io/en?url=${enc}`;
+  if (url.includes("instagram"))  return `https://snapinsta.app/?url=${enc}`;
+  if (url.includes("twitter") || url.includes("x.com"))
+    return `https://twittervideodownloader.com/?url=${enc}`;
+  if (url.includes("reddit"))     return `https://rapidsave.com/info?url=${enc}`;
+  if (url.includes("facebook") || url.includes("fb.watch"))
+    return `https://fdown.net/?q=${enc}`;
+  if (url.includes("vimeo"))      return `https://vimeodownloader.net/?url=${enc}`;
+
+  return `https://cobalt.tools/#${enc}`;
+}
 
 export async function POST(req: NextRequest) {
-  const { url, type } = await req.json();
+  const { url, quality = "video-720" } = await req.json();
+  if (!url?.trim()) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
 
-  if (!url) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
-
-  // Check yt-dlp installed
-  try {
-    await execAsync("yt-dlp --version");
-  } catch {
-    return NextResponse.json({
-      error: "yt-dlp tidak ditemukan. Install dulu: pip install yt-dlp",
-      install: true,
-    }, { status: 500 });
+  // 1. Try yt-dlp (if installed)
+  const ytdlpUrl = await tryYtDlp(url, quality);
+  if (ytdlpUrl) {
+    return NextResponse.json({ downloadUrl: ytdlpUrl, method: "ytdlp" });
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "toolbox-"));
-  const outTemplate = path.join(tmpDir, "%(title)s.%(ext)s");
-
-  try {
-    // Build yt-dlp command based on type
-    let cmd = "";
-    if (type === "audio") {
-      cmd = `yt-dlp -x --audio-format mp3 --audio-quality 0 -o "${outTemplate}" "${url}"`;
-    } else if (type === "video-best") {
-      cmd = `yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" -o "${outTemplate}" "${url}"`;
-    } else if (type === "video-720") {
-      cmd = `yt-dlp -f "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best" -o "${outTemplate}" "${url}"`;
-    } else if (type === "video-480") {
-      cmd = `yt-dlp -f "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best" -o "${outTemplate}" "${url}"`;
-    } else {
-      cmd = `yt-dlp -o "${outTemplate}" "${url}"`;
-    }
-
-    await execAsync(cmd, { timeout: 120000 });
-
-    // Find output file
-    const files = fs.readdirSync(tmpDir);
-    if (files.length === 0) throw new Error("File tidak ditemukan setelah download");
-
-    const filePath = path.join(tmpDir, files[0]);
-    const fileBuffer = fs.readFileSync(filePath);
-    const ext = path.extname(files[0]).toLowerCase();
-
-    const mimeMap: Record<string, string> = {
-      ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
-      ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
-      ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
-    };
-
-    const mime = mimeMap[ext] || "application/octet-stream";
-
-    // Cleanup
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-
-    return new NextResponse(fileBuffer, {
-      headers: {
-        "Content-Type": mime,
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(files[0])}"`,
-        "Content-Length": String(fileBuffer.length),
-      },
-    });
-  } catch (err: unknown) {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-    const message = err instanceof Error ? err.message : "Download gagal";
-    return NextResponse.json({ error: message }, { status: 500 });
+  // 2. Try Cobalt API
+  const cobaltUrl = await tryCobalt(url, quality);
+  if (cobaltUrl) {
+    return NextResponse.json({ downloadUrl: cobaltUrl, method: "cobalt" });
   }
+
+  // 3. Fallback to external service
+  const fallback = getFallbackUrl(url, quality);
+  return NextResponse.json({ downloadUrl: fallback, method: "fallback", isExternal: true });
 }
