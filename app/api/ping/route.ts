@@ -1,8 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
+import net from "net";
 
-const execAsync = promisify(exec);
+// TCP ping — works on Railway/cloud (ICMP diblokir di container)
+function tcpPing(host: string, port = 80, timeout = 3000): Promise<number | null> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const sock = new net.Socket();
+    let done = false;
+    const finish = (success: boolean) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      resolve(success ? Date.now() - start : null);
+    };
+    sock.setTimeout(timeout);
+    sock.on("connect", () => finish(true));
+    sock.on("timeout", () => finish(false));
+    sock.on("error", () => finish(false));
+    sock.connect(port, host);
+  });
+}
+
+// HTTP ping fallback
+async function httpPing(host: string, timeout = 4000): Promise<number | null> {
+  const start = Date.now();
+  try {
+    const url = host.startsWith("http") ? host : `https://${host}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    await fetch(url, { method: "HEAD", signal: ctrl.signal, redirect: "follow" });
+    clearTimeout(timer);
+    return Date.now() - start;
+  } catch {
+    return null;
+  }
+}
+
+const PORTS_TO_TRY = [80, 443, 22, 53, 8080];
 
 export async function POST(req: NextRequest) {
   const { host, count = 4 } = await req.json();
@@ -11,61 +45,47 @@ export async function POST(req: NextRequest) {
   const safeHost = host.trim().replace(/[^a-zA-Z0-9.\-_:]/g, "");
   if (!safeHost) return NextResponse.json({ error: "Host tidak valid" }, { status: 400 });
 
-  const isWin = process.platform === "win32";
-  const cmd = isWin
-    ? `ping -n ${count} ${safeHost}`
-    : `ping -c ${count} -W 2 ${safeHost}`;
-
-  try {
-    const { stdout } = await execAsync(cmd, { timeout: 20000 });
-
-    // Parse results
-    const lines = stdout.split("\n");
-    const times: number[] = [];
-
-    for (const line of lines) {
-      const m = line.match(/[Tt]ime[=<](\d+\.?\d*)\s*ms/) ||
-                line.match(/waktu[=<](\d+\.?\d*)\s*md/i);
-      if (m) times.push(parseFloat(m[1]));
-    }
-
-    // Parse packet stats
-    const statsLine = lines.find(l =>
-      l.includes("packets transmitted") || l.includes("Packets:") || l.includes("paket")
-    ) || "";
-
-    const sentMatch   = statsLine.match(/(\d+)\s+packets? transmitted/) ||
-                        stdout.match(/Sent\s*=\s*(\d+)/i);
-    const recvMatch   = statsLine.match(/(\d+)\s+received/) ||
-                        stdout.match(/Received\s*=\s*(\d+)/i);
-    const lossMatch   = statsLine.match(/(\d+)%\s+packet loss/) ||
-                        stdout.match(/Lost\s*=\s*\d+\s*\((\d+)%/i);
-
-    const sent = sentMatch ? parseInt(sentMatch[1]) : count;
-    const recv = recvMatch ? parseInt(recvMatch[1]) : times.length;
-    const loss = lossMatch ? parseInt(lossMatch[1]) : Math.round(((sent - recv) / sent) * 100);
-
-    const avg = times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
-    const min = times.length ? Math.min(...times) : null;
-    const max = times.length ? Math.max(...times) : null;
-
-    return NextResponse.json({
-      host: safeHost,
-      sent, recv, loss,
-      times,
-      avg: avg !== null ? parseFloat(avg.toFixed(2)) : null,
-      min, max,
-      raw: stdout,
-      alive: recv > 0,
-    });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Ping gagal";
-    const timeout = msg.includes("timeout") || msg.includes("ETIMEDOUT");
-    return NextResponse.json({
-      host: safeHost, sent: count, recv: 0, loss: 100,
-      times: [], avg: null, min: null, max: null,
-      raw: msg, alive: false,
-      error: timeout ? "Host tidak merespons (timeout)" : msg,
-    });
+  // Find an open port to TCP ping on
+  let openPort = 80;
+  for (const p of PORTS_TO_TRY) {
+    const t = await tcpPing(safeHost, p, 1500);
+    if (t !== null) { openPort = p; break; }
   }
+
+  // Run N pings
+  const times: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = await tcpPing(safeHost, openPort, 3000);
+    if (t !== null) times.push(t);
+    // small delay between pings
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  // If TCP all failed, try HTTP
+  if (times.length === 0) {
+    const ht = await httpPing(safeHost);
+    if (ht !== null) {
+      for (let i = 0; i < count; i++) {
+        const t = await httpPing(safeHost);
+        if (t !== null) times.push(t);
+      }
+    }
+  }
+
+  const alive = times.length > 0;
+  const avg   = alive ? parseFloat((times.reduce((a, b) => a + b, 0) / times.length).toFixed(2)) : null;
+  const min   = alive ? Math.min(...times) : null;
+  const max   = alive ? Math.max(...times) : null;
+  const loss  = Math.round(((count - times.length) / count) * 100);
+
+  return NextResponse.json({
+    host: safeHost,
+    method: `TCP :${openPort}`,
+    sent: count,
+    recv: times.length,
+    loss,
+    times,
+    avg, min, max,
+    alive,
+  });
 }
