@@ -9,7 +9,7 @@
     "lint": "next lint",
     "dev:https": "node server.js",
     "start:https": "NODE_ENV=production node server.js",
-    "postinstall": "pip3 install yt-dlp --break-system-packages 2>/dev/null || pip install yt-dlp 2>/dev/null || python3 -m pip install yt-dlp 2>/dev/null || true"
+    "postinstall": "curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod a+rx /usr/local/bin/yt-dlp || true"
   },
   "dependencies": {
     "next": "14.2.5",
