@@ -90,10 +90,20 @@ export default function Home() {
           </>
         ) : (
           <>
-            <div className="w-7 h-7 bg-zinc-800 rounded-lg flex items-center justify-center shrink-0">
-              <span className="text-white text-xs">⊞</span>
+            <div className="w-8 h-8 shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+                <polygon points="16,2 30,9 16,16 2,9" fill="#1a1a2e"/>
+                <polygon points="2,9 16,16 16,30 2,23" fill="#16213e"/>
+                <polygon points="30,9 16,16 16,30 30,23" fill="#0f3460"/>
+                <polyline points="16,2 30,9 16,16 2,9 16,2" fill="none" stroke="#e94560" strokeWidth="0.8"/>
+                <line x1="16" y1="16" x2="16" y2="30" stroke="#e94560" strokeWidth="0.8"/>
+                <line x1="2" y1="9" x2="2" y2="23" stroke="#e94560" strokeWidth="0.5" opacity="0.6"/>
+                <line x1="30" y1="9" x2="30" y2="23" stroke="#e94560" strokeWidth="0.5" opacity="0.6"/>
+                <line x1="2" y1="23" x2="16" y2="30" stroke="#e94560" strokeWidth="0.5" opacity="0.6"/>
+                <line x1="30" y1="23" x2="16" y2="30" stroke="#e94560" strokeWidth="0.5" opacity="0.6"/>
+              </svg>
             </div>
-            <h1 className="text-sm font-semibold text-zinc-800">Toolbox</h1>
+            <h1 className="text-sm font-semibold text-zinc-800">AlfBox</h1>
             <span className="text-xs text-zinc-300 hidden sm:block">|</span>
             <span className="text-xs text-zinc-400 hidden sm:block">{APP_REGISTRY.length} apps</span>
             <div className="ml-auto">
