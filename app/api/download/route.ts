@@ -6,69 +6,58 @@ import { join } from "path";
 import { readFile, unlink, mkdir, readdir } from "fs/promises";
 
 const execAsync = promisify(exec);
-
-export const maxDuration = 60; // 60s max for Vercel/Railway
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const { url, quality = "video-720" } = await req.json();
   if (!url?.trim()) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
 
   const isAudio = quality === "audio";
+  const height = quality === "video-720" ? 720 : 480;
 
-  // For audio: use fast mp3 extraction
-  // For video: limit to smaller format to reduce time
+  // Key: use format that's already muxed (no ffmpeg merge needed = much faster)
+  // b[height<=X] picks best single-file format with audio+video combined
   const fmt = isAudio
-    ? "bestaudio[ext=m4a]/bestaudio/best"
-    : quality === "video-720"
-    ? "best[height<=720][ext=mp4]/best[height<=720]/best"
-    : "best[height<=480][ext=mp4]/best[height<=480]/best";
+    ? "bestaudio[ext=m4a]/bestaudio"
+    : `b[height<=${height}][ext=mp4]/b[height<=${height}]/w`;
 
   const tmpDir = join(tmpdir(), `dl-${Date.now()}`);
   await mkdir(tmpDir, { recursive: true });
-  const outTemplate = join(tmpDir, "%(title).50s.%(ext)s");
+  const outTemplate = join(tmpDir, "video.%(ext)s");
 
   try {
+    const ytdlp = "/usr/local/bin/yt-dlp";
     const cmd = isAudio
-      ? `/usr/local/bin/yt-dlp -f "${fmt}" -x --audio-format mp3 --audio-quality 5 --no-playlist --no-warnings -o "${outTemplate}" "${url}"`
-      : `/usr/local/bin/yt-dlp -f "${fmt}" --no-playlist --no-warnings --merge-output-format mp4 -o "${outTemplate}" "${url}"`;
+      ? `${ytdlp} -f "${fmt}" -x --audio-format mp3 --audio-quality 5 --no-playlist --no-warnings -o "${outTemplate}" "${url}"`
+      : `${ytdlp} -f "${fmt}" --no-playlist --no-warnings --no-merge -o "${outTemplate}" "${url}"`;
 
-    console.log("Running:", cmd);
-    const { stdout, stderr } = await execAsync(cmd, { timeout: 55000 });
-    console.log("stdout:", stdout.slice(-300));
-    if (stderr) console.log("stderr:", stderr.slice(-300));
+    await execAsync(cmd, { timeout: 55000 });
 
     const files = await readdir(tmpDir);
-    console.log("Files in tmpDir:", files);
-
-    const ext = isAudio ? ".mp3" : ".mp4";
-    const target = files.find(f => f.endsWith(ext)) 
-      || files.find(f => f.endsWith(".m4a"))
-      || files.find(f => f.endsWith(".webm"))
-      || files[0];
-
-    if (!target) throw new Error("File tidak ditemukan setelah download");
+    const target = files[0];
+    if (!target) throw new Error("File tidak ditemukan");
 
     const filePath = join(tmpDir, target);
     const fileBuffer = await readFile(filePath);
     await unlink(filePath).catch(() => {});
 
-    const mimeType = isAudio ? "audio/mpeg" : "video/mp4";
-    const safeFilename = target.replace(/[^\w\s.\-]/g, "_");
+    const ext = target.split(".").pop() || "mp4";
+    const mimeMap: Record<string, string> = {
+      mp4: "video/mp4", webm: "video/webm",
+      mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg"
+    };
 
     return new NextResponse(fileBuffer, {
       headers: {
-        "Content-Type": mimeType,
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(safeFilename)}"`,
+        "Content-Type": mimeMap[ext] || "application/octet-stream",
+        "Content-Disposition": `attachment; filename="video.${ext}"`,
         "Content-Length": String(fileBuffer.length),
       },
     });
 
   } catch (err: unknown) {
     const raw = err instanceof Error ? err.message : String(err);
-    // Extract meaningful error
-    const lines = raw.split("\n").filter(l => l.includes("ERROR") || l.includes("error"));
-    const msg = lines[0] || raw.slice(-200);
-    console.error("Download error:", msg);
+    const msg = raw.split("\n").filter(l => l.trim()).slice(-2).join(" ").slice(0, 300);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
