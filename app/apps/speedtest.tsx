@@ -27,10 +27,13 @@ function Gauge({ value, max, label, unit, color }: {
             fill="none" stroke={color} strokeWidth="10" strokeLinecap="round"
             style={{ transition: "all 0.3s ease" }} />
         )}
-        <text x={cx} y={cy - 8} textAnchor="middle" fontSize="22" fontWeight="700" fill="#18181b">
+        <text x={cx} y={cy - 12} textAnchor="middle" fontSize="20" fontWeight="700" fill="#18181b">
           {value != null ? (value >= 100 ? Math.round(value) : value.toFixed(1)) : "—"}
         </text>
-        <text x={cx} y={cy + 10} textAnchor="middle" fontSize="11" fill="#71717a">{unit}</text>
+        <text x={cx} y={cy + 6} textAnchor="middle" fontSize="10" fill="#71717a">{unit}</text>
+        <text x={cx} y={cy + 20} textAnchor="middle" fontSize="10" fill="#a1a1aa">
+          {value != null ? `${(value / 8).toFixed(2)} MB/s` : ""}
+        </text>
       </svg>
       <span className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">{label}</span>
     </div>
@@ -152,7 +155,10 @@ export default function SpeedTest() {
           <div className="flex justify-between items-center">
             <span className="text-xs font-medium text-zinc-500">{phaseLabel[phase]}</span>
             {liveSpeed != null && (
-              <span className="text-sm font-bold text-zinc-800 tabular-nums">{liveSpeed} Mbps</span>
+              <div className="text-right">
+                <span className="text-sm font-bold text-zinc-800 tabular-nums">{liveSpeed} Mbps</span>
+                <span className="text-xs text-zinc-400 ml-1">/ {(liveSpeed / 8).toFixed(2)} MB/s</span>
+              </div>
             )}
           </div>
           <div className="h-2 bg-zinc-100 rounded-full overflow-hidden">
@@ -180,7 +186,10 @@ export default function SpeedTest() {
       {/* Done summary */}
       {phase === "done" && (
         <div className="bg-zinc-50 rounded-2xl px-4 py-3 text-xs text-zinc-500 text-center">
-          ↓ {result.download} Mbps &nbsp;·&nbsp; ↑ {result.upload} Mbps &nbsp;·&nbsp; {result.ping}ms
+          ↓ {result.download} Mbps ({result.download ? (result.download/8).toFixed(2) : "—"} MB/s)
+            &nbsp;·&nbsp;
+            ↑ {result.upload} Mbps ({result.upload ? (result.upload/8).toFixed(2) : "—"} MB/s)
+            &nbsp;·&nbsp; {result.ping}ms
         </div>
       )}
 
