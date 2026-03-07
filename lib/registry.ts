@@ -21,6 +21,7 @@ const apps: Record<string, ComponentType> = {
   portscan:      dynamic(() => import("@/app/apps/portscan")),
   dns:           dynamic(() => import("@/app/apps/dns")),
   downloader:    dynamic(() => import("@/app/apps/downloader")),
+  speedtest:     dynamic(() => import("@/app/apps/speedtest")),
   qrcode:        dynamic(() => import("@/app/apps/qrcode")),
   // 👇 DAFTARKAN APP BARU DI SINI
 };
@@ -62,6 +63,13 @@ export const APP_REGISTRY: AppMeta[] = [
     description: "Download video TikTok & Instagram Reels tanpa watermark",
     icon: "↓",
     category: "utility",
+  },
+  {
+    id: "speedtest",
+    title: "Speed Test",
+    description: "Test kecepatan internet: ping, download & upload",
+    icon: "⚡",
+    category: "network",
   },
   {
     id: "qrcode",
