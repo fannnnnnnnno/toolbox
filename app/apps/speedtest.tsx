@@ -99,17 +99,17 @@ export default function SpeedTest() {
     try {
       setPhase("ping"); setProgress(0);
       const { ping, jitter } = await measurePing();
-      setResult(prev => ({ ...r, ping, jitter }));
+      setResult(prev => ({ ...prev, ping, jitter }));
       if (abortRef.current) return;
 
       setPhase("download"); setProgress(0); setLiveSpeed(null);
       const download = await measureDownload();
-      setResult(prev => ({ ...r, download }));
+      setResult(prev => ({ ...prev, download }));
       if (abortRef.current) return;
 
       setPhase("upload"); setProgress(0); setLiveSpeed(null);
       const upload = await measureUpload();
-      setResult(prev => ({ ...r, upload }));
+      setResult(prev => ({ ...prev, upload }));
 
       setPhase("done"); setProgress(100); setLiveSpeed(null);
     } catch { setPhase("idle"); }
