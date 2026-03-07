@@ -8,11 +8,10 @@
     "start": "next start",
     "lint": "next lint",
     "dev:https": "node server.js",
-    "start:https": "NODE_ENV=production node server.js",
-    "postinstall": "curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod a+rx /usr/local/bin/yt-dlp || true"
+    "start:https": "NODE_ENV=production node server.js"
   },
   "dependencies": {
-    "next": "^14.2.35",
+    "next": "14.2.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
