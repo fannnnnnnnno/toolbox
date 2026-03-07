@@ -14,12 +14,13 @@ const apps: Record<string, ComponentType> = {
   clock:         dynamic(() => import("@/app/apps/clock")),
   translator:    dynamic(() => import("@/app/apps/translator")),
   calculator:    dynamic(() => import("@/app/apps/calculator")),
-  downloader:    dynamic(() => import("@/app/apps/downloader")),
+
   vlsm:          dynamic(() => import("@/app/apps/vlsm")),
   "subnet-info": dynamic(() => import("@/app/apps/subnet-info")),
   ping:          dynamic(() => import("@/app/apps/ping")),
   portscan:      dynamic(() => import("@/app/apps/portscan")),
   dns:           dynamic(() => import("@/app/apps/dns")),
+  downloader:    dynamic(() => import("@/app/apps/downloader")),
   qrcode:        dynamic(() => import("@/app/apps/qrcode")),
   // 👇 DAFTARKAN APP BARU DI SINI
 };
@@ -54,10 +55,11 @@ export const APP_REGISTRY: AppMeta[] = [
     icon: "⊞",
     category: "utility",
   },
+
   {
     id: "downloader",
-    title: "Media Downloader",
-    description: "Download video/audio YouTube, TikTok, dll",
+    title: "TikTok & Reels",
+    description: "Download video TikTok & Instagram Reels tanpa watermark",
     icon: "↓",
     category: "utility",
   },
