@@ -7,67 +7,68 @@ import { readFile, unlink, mkdir, readdir } from "fs/promises";
 
 const execAsync = promisify(exec);
 
-async function findYtDlp(): Promise<string | null> {
-  const candidates = ["yt-dlp", "/usr/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/root/.local/bin/yt-dlp"];
-  for (const bin of candidates) {
-    try {
-      await execAsync(`${bin} --version`, { timeout: 5000 });
-      return bin;
-    } catch { continue; }
-  }
-  return null;
-}
+export const maxDuration = 60; // 60s max for Vercel/Railway
 
 export async function POST(req: NextRequest) {
   const { url, quality = "video-720" } = await req.json();
   if (!url?.trim()) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
 
-  const ytdlp = await findYtDlp();
-  if (!ytdlp) {
-    return NextResponse.json({
-      error: "yt-dlp belum tersedia. Pastikan nixpacks.toml sudah di-push dan Railway sudah redeploy."
-    }, { status: 503 });
-  }
-
   const isAudio = quality === "audio";
+
+  // For audio: use fast mp3 extraction
+  // For video: limit to smaller format to reduce time
   const fmt = isAudio
     ? "bestaudio[ext=m4a]/bestaudio/best"
     : quality === "video-720"
-    ? "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]"
-    : "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]";
+    ? "best[height<=720][ext=mp4]/best[height<=720]/best"
+    : "best[height<=480][ext=mp4]/best[height<=480]/best";
 
-  const tmpDir = join(tmpdir(), `toolbox-${Date.now()}`);
+  const tmpDir = join(tmpdir(), `dl-${Date.now()}`);
   await mkdir(tmpDir, { recursive: true });
-  const outTemplate = join(tmpDir, "%(title).60s.%(ext)s");
+  const outTemplate = join(tmpDir, "%(title).50s.%(ext)s");
 
   try {
     const cmd = isAudio
-      ? `${ytdlp} -f "${fmt}" -x --audio-format mp3 --audio-quality 0 --no-playlist -o "${outTemplate}" "${url}"`
-      : `${ytdlp} -f "${fmt}" --merge-output-format mp4 --no-playlist -o "${outTemplate}" "${url}"`;
+      ? `/usr/local/bin/yt-dlp -f "${fmt}" -x --audio-format mp3 --audio-quality 5 --no-playlist --no-warnings -o "${outTemplate}" "${url}"`
+      : `/usr/local/bin/yt-dlp -f "${fmt}" --no-playlist --no-warnings --merge-output-format mp4 -o "${outTemplate}" "${url}"`;
 
-    await execAsync(cmd, { timeout: 180000 });
+    console.log("Running:", cmd);
+    const { stdout, stderr } = await execAsync(cmd, { timeout: 55000 });
+    console.log("stdout:", stdout.slice(-300));
+    if (stderr) console.log("stderr:", stderr.slice(-300));
 
-    // Find output file
     const files = await readdir(tmpDir);
-    const target = files.find(f => f.endsWith(isAudio ? ".mp3" : ".mp4")) || files[0];
+    console.log("Files in tmpDir:", files);
+
+    const ext = isAudio ? ".mp3" : ".mp4";
+    const target = files.find(f => f.endsWith(ext)) 
+      || files.find(f => f.endsWith(".m4a"))
+      || files.find(f => f.endsWith(".webm"))
+      || files[0];
+
     if (!target) throw new Error("File tidak ditemukan setelah download");
 
     const filePath = join(tmpDir, target);
     const fileBuffer = await readFile(filePath);
     await unlink(filePath).catch(() => {});
 
+    const mimeType = isAudio ? "audio/mpeg" : "video/mp4";
+    const safeFilename = target.replace(/[^\w\s.\-]/g, "_");
+
     return new NextResponse(fileBuffer, {
       headers: {
-        "Content-Type": isAudio ? "audio/mpeg" : "video/mp4",
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(target)}"`,
+        "Content-Type": mimeType,
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(safeFilename)}"`,
         "Content-Length": String(fileBuffer.length),
       },
     });
 
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Download gagal";
-    // Clean stderr noise
-    const clean = msg.replace(/\[download\].*\r/g, "").split("\n").slice(-3).join(" ").trim();
-    return NextResponse.json({ error: clean || msg }, { status: 500 });
+    const raw = err instanceof Error ? err.message : String(err);
+    // Extract meaningful error
+    const lines = raw.split("\n").filter(l => l.includes("ERROR") || l.includes("error"));
+    const msg = lines[0] || raw.slice(-200);
+    console.error("Download error:", msg);
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
