@@ -91,15 +91,14 @@ const BAD_UA_PATTERNS = [
   // Security scanners / exploit tools
   "sqlmap", "nikto", "nmap", "masscan", "zgrab", "nuclei", "dirbuster",
   "gobuster", "wfuzz", "hydra", "metasploit", "burpsuite", "acunetix",
-  "nessus", "openvas", "zap", "w3af", "skipfish",
-  // Raw HTTP clients commonly used in attacks
+  "nessus", "openvas", "w3af", "skipfish",
+  // Raw HTTP clients commonly used in attacks (exact prefix match to avoid false positives)
   "python-requests/2.2", "python-requests/2.3",
   "go-http-client/1.1",
   "libwww-perl",
-  "curl/7.1", "curl/7.2", "curl/7.3", "curl/7.4", "curl/7.5", "curl/7.6",
-  "wget/1.1", "wget/1.2",
-  // Specific botnet/crawler patterns
-  "zgrab", "masscan", "mirai", "mozi", "xmrig",
+  // Specific botnet patterns (NOT "mozi" — matches Mozilla!)
+  "zgrab/", "masscan/", "xmrig",
+  // Empty/missing UA handled separately
 ];
 
 // Suspicious path patterns — directory traversal, config fishing, exploit probing
