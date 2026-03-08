@@ -1,0 +1,28 @@
+# Dependabot: auto-PR untuk security updates — gratis di semua repo GitHub
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "Asia/Jakarta"
+    open-pull-requests-limit: 10
+    # Auto-merge patch updates (tidak breaking)
+    groups:
+      security-patches:
+        applies-to: security-updates
+        update-types: ["patch"]
+    ignore:
+      # Jangan auto-update major versions (bisa breaking)
+      - dependency-name: "next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

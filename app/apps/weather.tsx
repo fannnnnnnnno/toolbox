@@ -194,31 +194,23 @@ export default function WeatherApp() {
   const requestLocation = useCallback(() => {
     setLoading(true); setError("");
 
-    const isSecure = typeof window !== "undefined" &&
-      (window.location.protocol === "https:" || window.location.hostname === "localhost");
-
-    // On HTTP (local network access from phone), skip GPS → use IP directly
-    if (!isSecure || !navigator.geolocation) {
+    const tryIp = () => {
       fetch("/api/geoip")
         .then(r => r.json())
         .then(data => {
           if (data.error) throw new Error(data.error);
           return fetchWeather(data.lat, data.lon);
         })
-        .catch(() => { setError("Gagal deteksi lokasi."); setLoading(false); });
-      return;
-    }
-
-    // HTTPS: try GPS first, fallback to IP after 5s
-    let settled = false;
-    const tryIp = () => {
-      fetch("/api/geoip")
-        .then(r => r.json())
-        .then(data => { if (!data.error) return fetchWeather(data.lat, data.lon); })
-        .catch(() => { setError("Gagal deteksi lokasi."); setLoading(false); });
+        .catch(() => { setError("Gagal deteksi lokasi otomatis."); setLoading(false); });
     };
 
-    const timer = setTimeout(() => { if (!settled) { settled = true; tryIp(); } }, 5000);
+    if (!navigator.geolocation) { tryIp(); return; }
+
+    // Try GPS first (works on HTTPS), fallback to IP after 6s
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) { settled = true; tryIp(); }
+    }, 6000);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -231,7 +223,7 @@ export default function WeatherApp() {
         settled = true; clearTimeout(timer);
         tryIp();
       },
-      { timeout: 8000, enableHighAccuracy: true, maximumAge: 0 }
+      { timeout: 10000, enableHighAccuracy: true, maximumAge: 0 }
     );
   }, [fetchWeather]);
 

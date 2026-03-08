@@ -1,0 +1,86 @@
+# ─── AlfBox Security CI/CD Pipeline ───────────────────────────────────────────
+# Runs on every push & PR — 100% gratis (GitHub Actions free tier: 2000 min/bulan)
+# Checks: npm audit, secrets scan, dependency review, TypeScript strict
+
+name: Security Scan
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: '0 6 * * 1'  # Setiap Senin jam 6 pagi — weekly dependency check
+
+jobs:
+  # ── Job 1: npm audit + build check ──────────────────────────────────────────
+  audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run npm audit (fail on high/critical)
+        run: npm audit --audit-level=high
+        continue-on-error: false
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Next.js build check
+        run: npm run build
+        env:
+          NODE_ENV: production
+
+  # ── Job 2: Secret scanning ───────────────────────────────────────────────────
+  secrets:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history untuk scan semua commits
+
+      - name: Scan for secrets (TruffleHog)
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --only-verified
+
+  # ── Job 3: Dependency Review (PR only) ──────────────────────────────────────
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-2.0, GPL-3.0  # block copyleft
+
+  # ── Job 4: CodeQL Static Analysis ───────────────────────────────────────────
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript, typescript
+          queries: security-and-quality
+
+      - uses: github/codeql-action/analyze@v3
