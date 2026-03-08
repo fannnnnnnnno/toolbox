@@ -181,22 +181,22 @@ function periodicCleanup() {
   const now = Date.now();
   const cutoff60 = now - 60_000;
   const cutoff10 = now - 10_000;
-  for (const [k, v] of rlWindows.entries()) {
+  Array.from(rlWindows.entries()).forEach(([k, v]) => {
     const fresh = v.filter(t => t > cutoff60);
     if (!fresh.length) rlWindows.delete(k);
     else rlWindows.set(k, fresh);
-  }
-  for (const [k, v] of burstMap.entries()) {
+  });
+  Array.from(burstMap.entries()).forEach(([k, v]) => {
     const fresh = v.filter(t => t > cutoff10);
     if (!fresh.length) burstMap.delete(k);
     else burstMap.set(k, fresh);
-  }
-  for (const [ip, exp] of banList.entries()) {
+  });
+  Array.from(banList.entries()).forEach(([ip, exp]) => {
     if (now > exp) { banList.delete(ip); strikeMap.delete(ip); }
-  }
-  for (const [ip, exp] of honeypotHits.entries()) {
+  });
+  Array.from(honeypotHits.entries()).forEach(([ip, exp]) => {
     if (now > exp) honeypotHits.delete(ip);
-  }
+  });
 }
 
 // ─── LAYER 5: SECURITY HEADERS ────────────────────────────────────────────────
