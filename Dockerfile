@@ -6,8 +6,13 @@ RUN apk add --no-cache ffmpeg python3 curl && \
     chmod a+rx /usr/local/bin/yt-dlp
 
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+
+# package-lock.json* = copy jika ada, tidak error jika tidak ada
+COPY package.json package-lock.json* ./
+
+# npm install = buat lock baru jika tidak ada, lebih robust dari npm ci
+RUN npm install --prefer-offline --no-audit
+
 COPY . .
 RUN npm run build
 
