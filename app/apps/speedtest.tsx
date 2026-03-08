@@ -7,20 +7,22 @@ interface ServerInfo { ip?: string; loc?: string; isp?: string; }
 
 // ── CDN targets (tried in order, first that responds wins) ─────────────────
 // These are public CORS-enabled CDN edge nodes — Indonesia has PoP for all
+// Upload ALWAYS goes to our Railway server (Cloudflare __up blocks CORS)
+// Download uses Cloudflare edge for maximum speed (100Mbps+ capable)
+const UPLOAD_URL = "/api/speedtest"; // Railway — we control CORS here
+
 const CDN_CANDIDATES = [
   {
     name: "Cloudflare",
     ping:     () => `https://speed.cloudflare.com/cdn-cgi/trace?t=${Date.now()}`,
     download: (bytes: number) => `https://speed.cloudflare.com/__down?bytes=${bytes}&t=${Date.now()}`,
-    upload:   `https://speed.cloudflare.com/__up`,
     infoUrl:  `https://speed.cloudflare.com/meta`,
   },
-  // Fallback: our own Railway server
+  // Fallback: Railway for download too
   {
-    name: "Railway (fallback)",
+    name: "Railway",
     ping:     () => `/api/speedtest?type=ping&t=${Date.now()}`,
     download: (bytes: number) => `/api/speedtest?type=download&size=${Math.min(bytes,10485760)}&t=${Date.now()}`,
-    upload:   `/api/speedtest`,
     infoUrl:  null,
   },
 ];
@@ -165,6 +167,8 @@ async function runDownload(
 }
 
 // ── Upload ────────────────────────────────────────────────────────────────
+// Key insight: measure time from fetch() start to response received
+// Use sequential pipeline per stream to get accurate per-request timing
 async function runUpload(
   upUrl: string,
   onLive: (mbps: number) => void,
@@ -172,41 +176,61 @@ async function runUpload(
   abort: () => boolean,
 ): Promise<number> {
   const DURATION = 15000;
-  const PARALLEL = 4;
-  const CHUNK    = 8 * 1024 * 1024; // 8MB
+  const PARALLEL = 4;   // parallel streams
+  const CHUNK    = 4 * 1024 * 1024; // 4MB per request (smaller = more accurate windowing)
 
-  // Incompressible buffer — LCG fill
+  // Build incompressible buffer ONCE — LCG pattern
   const buf = new Uint8Array(CHUNK);
   for (let i = 0; i < CHUNK; i++) buf[i] = ((i * 1664525 + 1013904223) >>> 0) ^ 0xA5;
 
   const start    = performance.now();
   let totalBytes = 0;
-  const window: { b: number; t: number }[] = [];
+  const window: { b: number; t: number; dt: number }[] = [];
   let lastUI = start;
 
   const streamOne = async () => {
     while (!abort() && performance.now() - start < DURATION) {
       const t0 = performance.now();
       try {
-        const res = await fetch(upUrl, {
-          method:  "POST",
-          body:    buf,
-          headers: { "Content-Type": "application/octet-stream" },
-          signal:  AbortSignal.timeout(30000),
+        // Use XMLHttpRequest to get upload progress events (more accurate than fetch)
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", upUrl, true);
+          xhr.setRequestHeader("Content-Type", "application/octet-stream");
+          xhr.timeout = 20000;
+
+          xhr.upload.onprogress = (e) => {
+            if (!e.lengthComputable) return;
+            const now = performance.now();
+            const elapsed = (now - t0) / 1000;
+            if (elapsed > 0.1) {
+              // Real-time upload speed from XHR progress
+              const instantMbps = parseFloat(((e.loaded * 8) / elapsed / 1e6).toFixed(1));
+              const now2 = performance.now();
+              window.push({ b: e.loaded - (window[window.length-1]?.b ?? 0), t: now2, dt: elapsed });
+              while (window.length > 20) window.shift();
+              if (now2 - lastUI > 150) {
+                lastUI = now2;
+                onLive(instantMbps);
+                onPct(Math.min(((now2 - start) / DURATION) * 100, 98));
+              }
+            }
+          };
+
+          xhr.onload  = () => resolve();
+          xhr.onerror = () => reject(new Error("XHR error"));
+          xhr.ontimeout = () => reject(new Error("timeout"));
+          xhr.send(buf);
         });
-        const elapsed = (performance.now() - t0) / 1000;
-        const now     = performance.now();
-        totalBytes   += CHUNK;
-        window.push({ b: CHUNK, t: now });
-        while (window.length > 1 && window[0].t < now - 3000) window.shift();
-        if (now - lastUI > 150) {
-          lastUI = now;
-          const wb = window.reduce((s, e) => s + e.b, 0);
-          const wt = (now - window[0].t) / 1000;
-          if (wt > 0.05) onLive(parseFloat(((wb * 8) / wt / 1e6).toFixed(1)));
-          onPct(Math.min(((now - start) / DURATION) * 100, 98));
-        }
-      } catch {}
+
+        const dt = (performance.now() - t0) / 1000;
+        totalBytes += CHUNK;
+        // Record accurate per-request measurement
+        const rMbps = (CHUNK * 8) / dt / 1e6;
+        window.push({ b: CHUNK, t: performance.now(), dt });
+        while (window.length > 10) window.shift();
+
+      } catch { /* retry */ await new Promise(r => setTimeout(r, 200)); }
     }
   };
 
@@ -262,7 +286,7 @@ export default function SpeedTest() {
 
       // UPLOAD
       setPhase("upload"); setProgress(0); setLiveSpeed(null);
-      const upload = await runUpload(cdn.upload, setLiveSpeed, setProgress, () => abortRef.current);
+      const upload = await runUpload(UPLOAD_URL, setLiveSpeed, setProgress, () => abortRef.current);
       setResult(prev => ({ ...prev, upload }));
 
       setPhase("done"); setProgress(100); setLiveSpeed(null);
