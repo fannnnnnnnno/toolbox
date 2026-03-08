@@ -1,56 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export async function POST(req: NextRequest) {
-  const { url } = await req.json();
-  if (!url) return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
+  const body = await req.json();
+  const url  = body?.url;
+  if (!url || typeof url !== "string")
+    return NextResponse.json({ error: "URL diperlukan" }, { status: 400 });
 
-  try {
-    await execAsync("yt-dlp --version");
-  } catch {
-    return NextResponse.json({
-      error: "yt-dlp tidak ditemukan. Install dulu: pip install yt-dlp",
-      install: true,
-    }, { status: 500 });
+  // Validate URL format — prevent arbitrary shell injection
+  try { new URL(url); } catch {
+    return NextResponse.json({ error: "URL tidak valid" }, { status: 400 });
   }
+  if (!url.startsWith("http://") && !url.startsWith("https://"))
+    return NextResponse.json({ error: "Hanya URL http/https" }, { status: 400 });
 
   try {
-    const { stdout } = await execAsync(
-      `yt-dlp --dump-json --no-playlist "${url}"`,
+    // Use execFile (array args) — NO shell interpolation, safe against injection
+    const { stdout } = await execFileAsync(
+      "/usr/local/bin/yt-dlp",
+      ["--dump-json", "--no-playlist", "--", url],
       { timeout: 30000 }
     );
     const info = JSON.parse(stdout);
     return NextResponse.json({
-      title: info.title || "Unknown",
-      thumbnail: info.thumbnail || null,
-      duration: info.duration || 0,
-      uploader: info.uploader || info.channel || null,
-      platform: info.extractor_key || null,
-      formats: (info.formats || [])
-        .filter((f: { height?: number; vcodec?: string; acodec?: string }) =>
-          f.height && f.vcodec !== "none"
-        )
-        .map((f: { height?: number; ext?: string; format_note?: string }) => ({
-          height: f.height,
-          ext: f.ext,
-          note: f.format_note,
-        }))
-        .filter(
-          (f: { height: number }, i: number, arr: { height: number }[]) =>
-            arr.findIndex((x) => x.height === f.height) === i
-        )
-        .sort((a: { height: number }, b: { height: number }) => b.height - a.height)
-        .slice(0, 5),
-      hasAudio: info.formats?.some(
-        (f: { acodec?: string; vcodec?: string }) =>
-          f.acodec !== "none" && f.vcodec === "none"
-      ) ?? true,
+      title:     info.title ?? "Unknown",
+      thumbnail: info.thumbnail ?? null,
+      duration:  info.duration ?? 0,
+      uploader:  info.uploader ?? info.channel ?? null,
+      platform:  info.extractor_key ?? null,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Gagal mengambil info";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "Gagal";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

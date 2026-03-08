@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
   const { text, from, to } = await req.json();
 
   if (!text?.trim()) return NextResponse.json({ error: "Teks kosong" }, { status: 400 });
+  if (text.length > 10000) return NextResponse.json({ error: "Teks maksimal 10.000 karakter" }, { status: 400 });
   if (!to) return NextResponse.json({ error: "Pilih bahasa tujuan" }, { status: 400 });
   if (!LANG_CODES[to]) return NextResponse.json({ error: "Bahasa tidak didukung" }, { status: 400 });
 
