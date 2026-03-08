@@ -5,15 +5,16 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node server-prod.js",
     "lint": "next lint",
     "dev:https": "node server.js",
-    "start:https": "NODE_ENV=production node server.js"
+    "start:https": "NODE_ENV=production node server.js",
+    "start:next": "next start"
   },
   "dependencies": {
-    "next": "^15.2.8",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "next": "14.2.35",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^20",
@@ -25,5 +26,8 @@
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
