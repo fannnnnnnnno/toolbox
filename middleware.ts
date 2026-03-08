@@ -140,21 +140,24 @@ const HONEYPOT_PATHS = [
 const honeypotHits = new Map<string, number>();
 
 function detectBot(ua: string | null, path: string, ip: string): "clean" | "scanner" | "honeypot" {
-  // Honeypot check — instant ban-worthy
+  // Honeypot check — only for non-page paths
   if (HONEYPOT_PATHS.some(p => path === p || path.startsWith(p + "/"))) {
     const hits = (honeypotHits.get(ip) ?? 0) + 1;
     honeypotHits.set(ip, hits);
-    if (hits >= 2) banList.set(ip, Date.now() + 86_400_000); // 24hr ban
+    if (hits >= 3) banList.set(ip, Date.now() + 3_600_000); // 1hr ban (not 24hr)
     return "honeypot";
   }
 
   // Suspicious path patterns
   if (BAD_PATH_PATTERNS.some(rx => rx.test(path))) return "scanner";
 
-  // Missing or bad User-Agent
+  // UA check only for API routes — page loads allowed with any UA
+  if (!path.startsWith("/api/")) return "clean";
+
+  // Missing or bad User-Agent (API calls only)
   if (!ua || ua.length < 10) return "scanner";
 
-  // Known bad UA
+  // Known bad UA (API calls only)
   const uaLower = ua.toLowerCase();
   if (BAD_UA_PATTERNS.some(b => uaLower.includes(b))) return "scanner";
 
@@ -243,13 +246,16 @@ export function middleware(req: NextRequest) {
     return new NextResponse("Forbidden", { status: 403 });
   }
 
-  // ╔══ LAYER 1: Check IP Ban List ═══════════════════════════════════════════╗
+  // ╔══ LAYER 1: Check IP Ban List (API only — don't block page loads) ════════╗
   const banExp = getBanExpiry(ip);
-  if (banExp) {
+  if (banExp && pathname.startsWith("/api/")) {
     const retryAfter = Math.ceil((banExp - now) / 1000);
-    return new NextResponse("Forbidden", {
+    return new NextResponse(JSON.stringify({ error: "IP temporarily blocked." }), {
       status: 403,
-      headers: { "Retry-After": String(retryAfter) },
+      headers: {
+        "Retry-After": String(retryAfter),
+        "Content-Type": "application/json",
+      },
     });
   }
 
