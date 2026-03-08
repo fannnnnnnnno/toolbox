@@ -1,8 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Standalone output: copy only necessary files to .next/standalone
-  // Result: ~80% smaller Docker image, faster startup
-  output: 'standalone',
   compress: true,
   poweredByHeader: false,
 
