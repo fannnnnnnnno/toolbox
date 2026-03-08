@@ -14,16 +14,15 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --prefer-offline --no-audit --no-fund
 
-# Build
+# Build (runs as root — OK for build stage)
 COPY . .
-RUN npm run build
+RUN npm run build && \
+    # Fix: chown entire /app to alfbox AFTER build completes
+    chown -R alfbox:alfbox /app
 
-# Security: switch to non-root after build
+# Switch to non-root AFTER chown
 USER alfbox
 
 EXPOSE 3000
-
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD wget -qO- http://localhost:3000/ || exit 1
 
 CMD ["node", "server-prod.js"]
