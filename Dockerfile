@@ -1,4 +1,4 @@
-FROM node:20.19.0-alpine
+FROM node:26.3.0-alpine
 
 # Install runtime dependencies
 RUN apk add --no-cache ffmpeg python3 curl && \
